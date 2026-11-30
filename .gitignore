@@ -1,0 +1,13 @@
+/.venv*/
+__pycache__/
+*.py[cod]
+/.pytest_cache/
+/.uv-cache/
+/.env*
+*.pem
+*.key
+/.vscode/
+/dino-portable-windows-x64/
+/dino-project-clean/
+/dino-project-and-chat.zip
+/Переписка Дино DQN.txt

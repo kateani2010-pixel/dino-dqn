@@ -1,0 +1,124 @@
+﻿<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-Rex Runner — DQN</title>
+<style>
+  :root { color-scheme: light; color: #535353; background: #fff; font: 14px system-ui, sans-serif; }
+  body { margin: 0; padding: 24px 20px; }
+  main { max-width: 680px; margin: clamp(30px, 13vh, 140px) auto 0; }
+  .field { position: relative; }
+  canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .scoreboard { position: absolute; top: 0; right: 0; display: flex; gap: clamp(8px, 3vw, 24px);
+    font: bold clamp(14px, 3.4vw, 22px) monospace; letter-spacing: .06em; }
+  .record { color: #656565; }
+  #game-over { position: absolute; top: 36%; width: 100%; margin: 0; text-align: center;
+    letter-spacing: .26em; font: bold clamp(14px, 3.4vw, 21px) monospace; }
+  footer { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding-top: 12px; }
+  #status { margin: 0; }
+  button { background: white; color: inherit; font: inherit; padding: 5px 12px; border: 1px solid #bbb; cursor: pointer; }
+</style>
+<main>
+  <div class="field">
+    <div class="scoreboard">
+      <span class="record" title="Лучший счёт за сеанс">HI <span id="best">00000</span></span>
+      <output id="score" aria-label="Текущий счёт">00000</output>
+    </div>
+    <canvas width="680" height="280" aria-label="Игровое поле динозавра"></canvas>
+    <p id="game-over" hidden>GAME OVER</p>
+  </div>
+  <footer>
+    <p id="status">Подключение к игре…</p>
+    <button type="button">Пауза</button>
+  </footer>
+</main>
+<script>
+  const canvas = document.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  const status = document.querySelector("#status");
+  const button = document.querySelector("button");
+  const score = document.querySelector("#score");
+  const best = document.querySelector("#best");
+  const gameOver = document.querySelector("#game-over");
+  const sprites = new Image();
+  let paused = false;
+  let timer;
+  let busy = false;
+
+  // Координаты фрагментов спрайт-листа Chromium в масштабе 1x.
+  const crop = {
+    run: [[936, 2, 44, 47], [980, 2, 44, 47]],
+    duck: [[1112, 19, 59, 30], [1171, 19, 59, 30]],
+    jump: [848, 2, 44, 47],
+    crash: [1068, 2, 44, 47],
+    cactus: [228, 2, 17, 35],
+    bird: [[134, 2, 46, 40], [180, 2, 46, 40]],
+    ground: [2, 54, 600, 12],
+    cloud: [86, 2, 46, 14],
+  };
+
+  function draw(sprite, x, y, width = sprite[2], height = sprite[3]) {
+    ctx.drawImage(sprites, ...sprite, Math.round(x), Math.round(y), width, height);
+  }
+
+  function paint(frame) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const groundOffset = frame.tick * 5 % 600;
+    for (let x = -groundOffset; x < canvas.width; x += 600) {
+      draw(crop.ground, x, frame.ground - 5);
+    }
+    draw(crop.cloud, 95 + (560 - frame.tick % 560), 74);
+    draw(crop.cloud, 30 + (560 - (frame.tick + 320) % 560), 111);
+
+    const [ox, oy, ow, oh, kind] = frame.obstacle;
+    const wing = Math.floor(frame.tick / 5) % 2;
+    draw(kind === "cactus" ? crop.cactus : crop.bird[wing], ox, oy, ow, oh);
+    const [x, y, width, height] = frame.player;
+    const leg = Math.floor(frame.tick / 3) % 2;
+    const pose = frame.crashed ? crop.crash : frame.airborne ? crop.jump
+      : frame.ducking ? crop.duck[leg] : crop.run[leg];
+    draw(pose, x, y, width, height);
+
+    score.textContent = String(frame.score).padStart(5, "0");
+    best.textContent = String(frame.best).padStart(5, "0");
+    gameOver.hidden = !frame.crashed;
+    status.textContent = `DQN · Забег ${frame.episode}`;
+  }
+
+  // Запрашиваем один следующий кадр после отрисовки предыдущего.
+  async function nextFrame() {
+    if (paused || busy) return;
+    busy = true;
+    let delay = 35;
+    try {
+      const result = await fetch("/frame", { method: "POST", headers: { "X-Dino-Frame": "1" } });
+      if (!result.ok) throw new Error(result.status);
+      const frame = await result.json();
+      paint(frame);
+      if (frame.crashed) delay = 850;
+    } catch {
+      status.textContent = "Игра отключена. Запустите dino.py play и откройте новый адрес.";
+      paused = true;
+      button.disabled = true;
+    } finally {
+      busy = false;
+      if (!paused) timer = setTimeout(nextFrame, delay);
+    }
+  }
+
+  button.disabled = true;
+  button.addEventListener("click", () => {
+    paused = !paused;
+    button.textContent = paused ? "Продолжить" : "Пауза";
+    clearTimeout(timer);
+    if (!paused) nextFrame();
+  });
+  sprites.onload = () => {
+    button.disabled = false;
+    nextFrame();
+  };
+  sprites.onerror = () => { status.textContent = "Файл chrome-dino-sprites.png не загрузился."; };
+  sprites.src = "/chrome-dino-sprites.png";
+</script>
+</html>
